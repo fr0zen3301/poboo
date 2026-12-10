@@ -122,14 +122,19 @@ export async function mount(root, { code, navigate, toast }) {
       const poses = posesFor(r.id, session.grade || 'none', r.layout === 'pair');
 
       if (r.layout === 'pair') {
-        // Group shots by slot order: lower slot = left, higher slot = right
-        const userIds = [...new Set(rShots.map((s) => s.user_id))];
-        userIds.sort((a, b) => (memberByUser.get(a)?.slot ?? 999) - (memberByUser.get(b)?.slot ?? 999));
-        const leftUid = userIds[0];
-        const rightUid = userIds[1];
+        // Use session member slot order (lower slot = left, higher slot = right)
+        // so a solo-remaining right participant stays on the right panel.
+        const sortedMembers = [...(members || [])].sort((a, b) => a.slot - b.slot);
+        let leftUid = sortedMembers[0]?.user_id;
+        let rightUid = sortedMembers[1]?.user_id;
+        const shotUids = [...new Set(rShots.map((s) => s.user_id))].sort(
+          (a, b) => (memberByUser.get(a)?.slot ?? 999) - (memberByUser.get(b)?.slot ?? 999)
+        );
+        if (!leftUid) leftUid = shotUids[0];
+        if (!rightUid) rightUid = shotUids.find((id) => id !== leftUid);
         const rows = Array.from({ length: r.shots || 4 }, (_, n) => {
-          const leftRow = rShots.find((s) => s.user_id === leftUid && s.n === n);
-          const rightRow = rShots.find((s) => s.user_id === rightUid && s.n === n);
+          const leftRow = leftUid ? rShots.find((s) => s.user_id === leftUid && s.n === n) : null;
+          const rightRow = rightUid ? rShots.find((s) => s.user_id === rightUid && s.n === n) : null;
           return {
             left: leftRow ? publicStorageUrl('shots', leftRow.path) : null,
             right: rightRow ? publicStorageUrl('shots', rightRow.path) : null,
