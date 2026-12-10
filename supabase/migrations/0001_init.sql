@@ -166,8 +166,9 @@ create policy "public read shots and scenes" on storage.objects for select to an
 using (bucket_id in ('shots', 'scenes'));
 
 -- ===== TABLE & RPC GRANTS =====
-grant usage on schema public to anon, authenticated;
+grant usage on schema public to anon, authenticated, service_role;
 grant select on public.sessions, public.members, public.rounds, public.shots to anon, authenticated;
 grant insert on public.sessions to authenticated;
 grant insert, update on public.shots to authenticated;
-grant execute on function public.server_now(), public.join_session(text, text), public.start_round(uuid, text) to anon, authenticated;
+grant all on public.sessions, public.members, public.rounds, public.shots to service_role;
+grant execute on function public.server_now(), public.join_session(text, text), public.start_round(uuid, text) to anon, authenticated, service_role;
