@@ -1,12 +1,12 @@
-// Compositing, color match, tuned theme grades, and person photo filters (no ctx.filter)
+// Compositing, color match, tuned theme grades, and person photo filters
 
 export const GRADES = {
   none: null,
   vintage: { tint: [112, 66, 20], alpha: 0.16, mode: 'color', grain: 0.05, vignette: 0.20 },
-  neon: { tint: [255, 0, 170], alpha: 0.10, mode: 'overlay', grain: 0.04, vignette: 0.22 },
-  noir: { tint: [128, 128, 128], alpha: 1.0, mode: 'saturation', grain: 0.10, vignette: 0.35 },
-  warm: { tint: [255, 170, 90], alpha: 0.08, mode: 'soft-light', grain: 0.04, vignette: 0.18 },
-  cold: { tint: [90, 150, 255], alpha: 0.09, mode: 'soft-light', grain: 0.04, vignette: 0.20 },
+  neon: { tint: [255, 0, 170], alpha: 0.18, mode: 'overlay', grain: 0.06, vignette: 0.35 },
+  noir: { tint: [128, 128, 128], alpha: 1.00, mode: 'saturation', grain: 0.15, vignette: 0.50 },
+  warm: { tint: [255, 170, 90], alpha: 0.12, mode: 'soft-light', grain: 0.05, vignette: 0.25 },
+  cold: { tint: [90, 150, 255], alpha: 0.12, mode: 'soft-light', grain: 0.05, vignette: 0.30 },
 };
 
 const PERSON = {
