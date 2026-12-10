@@ -485,7 +485,7 @@ export async function mount(root, { code, navigate, toast }) {
           poseStrip.textContent = currentPoses[n + 1];
         }
 
-        if (late > -gap_ms && isCameraReady(videoEl)) {
+        if (late > (layout === 'solo' ? -gap_ms : -1500) && isCameraReady(videoEl)) {
           triggerFlash();
           const slice = sliceCache[frozenSliceMode] || sliceCache.center;
           const panel = layout === 'pair' ? frozenSliceMode : null;
