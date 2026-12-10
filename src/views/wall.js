@@ -51,6 +51,7 @@ export async function mount(root, { code, navigate, toast }) {
             updateWorldLabel();
           }
         },
+        onSceneError: () => hideGenerating(),
         onRound: (payload) => handleWallRound(payload),
         onShotRow: (row) => addShotTile(row, true),
       },
@@ -182,7 +183,12 @@ export async function mount(root, { code, navigate, toast }) {
     tile.className = `wall-tile ${isFresh ? 'fresh' : ''}`;
     tile.dataset.shotId = shot.id;
     const url = publicStorageUrl('shots', shot.path);
-    tile.innerHTML = `<img src="${url}" alt="Session photo" loading="lazy" />`;
+    if (!url) return;
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = 'Session photo';
+    img.loading = 'lazy';
+    tile.appendChild(img);
 
     if (isHost) {
       tile.title = 'Click to hide this photo';
@@ -206,17 +212,17 @@ export async function mount(root, { code, navigate, toast }) {
     }
   }
 
-  // Load existing visible shots
+  // Load existing visible shots (newest 120)
   supabase
     .from('shots')
     .select('*')
     .eq('session_id', conn.session.id)
     .eq('hidden', false)
-    .order('created_at', { ascending: true })
+    .order('created_at', { ascending: false })
     .limit(120)
     .then(({ data }) => {
       if (destroyed || !data) return;
-      for (const s of data) addShotTile(s, false);
+      for (const s of [...data].reverse()) addShotTile(s, false);
     });
 
   function handleWallRound({ round_id, shoot_at_ms, shots = 4, gap_ms = 4000, layout = 'group' }) {

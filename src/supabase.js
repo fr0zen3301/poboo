@@ -32,6 +32,12 @@ export async function ensureSignedIn() {
 
 export function publicStorageUrl(bucket, path) {
   if (!path) return null;
-  if (/^https?:\/\//.test(path)) return path;
-  return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+  const clean = String(path).replace(/^\/+/, '');
+  if (/^https?:\/\//i.test(clean) || /^javascript:/i.test(clean)) return null;
+  return supabase.storage.from(bucket).getPublicUrl(clean).data.publicUrl;
+}
+
+export function isSafeImageUrl(url) {
+  if (typeof url !== 'string') return false;
+  return url.startsWith(`${SUPABASE_URL}/storage/`) || url.startsWith('blob:');
 }
