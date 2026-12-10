@@ -305,10 +305,12 @@ export async function mount(root, { code, navigate, toast }) {
     btnStartCamera.disabled = true;
     cameraGateMsg.textContent = 'Starting camera…';
     try {
-      await startCamera(videoEl);
+      await startCamera(videoEl, (ready) => {
+        if (destroyed) return;
+        conn.updatePresence({ ready });
+        updateShootButton();
+      });
       cameraGate.classList.add('hidden');
-      conn.updatePresence({ ready: true });
-      updateShootButton();
       startPreviewLoop();
 
       if (!isSegmenterReady()) {
