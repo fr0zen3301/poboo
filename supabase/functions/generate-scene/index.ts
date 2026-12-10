@@ -68,6 +68,7 @@ async function generateImage(prompt: string): Promise<{ bytes: Uint8Array; type:
   }
   const r = await fetch(endpoint, {
     method: 'POST',
+    signal: AbortSignal.timeout(90_000),
     headers: {
       'Content-Type': 'application/json',
       'x-app-secret': secret,
@@ -75,13 +76,25 @@ async function generateImage(prompt: string): Promise<{ bytes: Uint8Array; type:
     body: JSON.stringify({ prompt }),
   });
   if (!r.ok) {
-    throw new Error(`image api ${r.status}: ${await r.text()}`);
+    throw new Error(`image api returned HTTP ${r.status}`);
   }
   const j = await r.json();
-  if (!j?.b64_json) {
+  if (typeof j?.b64_json !== 'string' || !j.b64_json) {
     throw new Error('image api returned no b64_json');
   }
-  return { bytes: b64bytes(j.b64_json), type: 'image/jpeg' };
+  const bytes = b64bytes(j.b64_json);
+  let type;
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    type = 'image/jpeg';
+  } else if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    type = 'image/png';
+  } else if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+    type = 'image/webp';
+  } else {
+    throw new Error('Image service returned an unsupported image');
+  }
+  return { bytes, type };
 }
 
 Deno.serve(async (req) => {
@@ -145,14 +158,15 @@ Deno.serve(async (req) => {
     }
 
     const grade = gradeFor(clean, safeMood);
-    await admin
+    const { error: updateError } = await admin
       .from('sessions')
       .update({ prompt: clean, scene_path: path, grade })
       .eq('id', session_id);
+    if (updateError) return json({ error: 'session update failed' }, 500);
 
     return json({ scene_url, grade, cached });
-  } catch (e) {
-    console.error(e);
+  } catch {
+    console.error('Scene generation failed');
     return json({ error: 'generation failed' }, 502);
   }
 });

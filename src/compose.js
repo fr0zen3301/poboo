@@ -1,4 +1,4 @@
-// Compositing, color match, tuned theme grades, and person photo filters (no ctx.filter)
+// Compositing, color match, tuned theme grades, and person photo filters
 
 export const GRADES = {
   none: null,
