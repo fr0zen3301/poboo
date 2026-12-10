@@ -17,6 +17,7 @@ import { posesFor } from '../poses.js';
 import { buildStrip, shareOrDownloadStrip } from '../strip.js';
 
 const NAME_KEY = 'poboo_name';
+const SHUTTER_PREVIEW_PAUSE_MS = 300;
 
 function esc(s) {
   return String(s || '')
@@ -46,6 +47,7 @@ export async function mount(root, { code, navigate, toast }) {
 
   // Scene state
   let sceneSource = createDefaultScene();
+  let sceneVersion = 0;
   let currentPrompt = '';
   let currentGrade = 'none';
   let bgMean = computeBgMean(sceneSource);
@@ -67,28 +69,42 @@ export async function mount(root, { code, navigate, toast }) {
   }
 
   function setScene(img, grade, prompt) {
+    const nextMean = computeBgMean(img);
+    const nextSlices = {
+      center: sliceScene(img, 'center'),
+      left: sliceScene(img, 'left'),
+      right: sliceScene(img, 'right'),
+    };
     sceneSource = img;
     currentGrade = grade || 'none';
     if (prompt !== undefined) currentPrompt = prompt || '';
-    bgMean = computeBgMean(sceneSource);
-    sliceCache = {
-      center: sliceScene(sceneSource, 'center'),
-      left: sliceScene(sceneSource, 'left'),
-      right: sliceScene(sceneSource, 'right'),
-    };
+    bgMean = nextMean;
+    sliceCache = nextSlices;
     updateWorldPill();
     drawStaticPreview();
+  }
+
+  async function updateScene({ scene_url, grade, prompt }) {
+    if (!isSafeImageUrl(scene_url)) return;
+    const version = ++sceneVersion;
+    try {
+      const img = await loadSceneImage(scene_url);
+      if (!destroyed && version === sceneVersion) setScene(img, grade, prompt);
+    } catch (e) {
+      console.warn('scene load failed', e);
+    }
   }
 
   // Round state
   const seenRounds = new Set();
   let isShooting = false;
+  let startingRound = false;
+  let nextShutterAt = null;
   let roundLayout = null;
   let frozenSliceMode = null;
   let currentRoundId = null;
   let currentPoses = [];
   let roundShots = [null, null, null, null]; // { url, left, right }
-  let pairPartnerCount = 0;
   let segErrorShown = false;
 
   let conn;
@@ -98,15 +114,9 @@ export async function mount(root, { code, navigate, toast }) {
       isWall: false,
       name: savedName,
       callbacks: {
-        onScene: async ({ scene_url, grade, prompt }) => {
+        onScene: (payload) => {
           hideShimmer();
-          if (!scene_url) return;
-          try {
-            const img = await loadSceneImage(scene_url);
-            if (!destroyed) setScene(img, grade, prompt);
-          } catch (e) {
-            console.warn('scene load failed', e);
-          }
+          return updateScene(payload);
         },
         onGenerating: ({ prompt, by_name }) => {
           showShimmer(by_name ? `${by_name} is building ${prompt}…` : `Building ${prompt}…`);
@@ -142,13 +152,11 @@ export async function mount(root, { code, navigate, toast }) {
 
   // Apply existing session scene on join
   if (conn.session.scene_path) {
-    currentPrompt = conn.session.prompt || '';
-    currentGrade = conn.session.grade || 'none';
-    loadSceneImage(publicStorageUrl('scenes', conn.session.scene_path))
-      .then((img) => {
-        if (!destroyed) setScene(img, currentGrade, currentPrompt);
-      })
-      .catch(() => {});
+    updateScene({
+      scene_url: publicStorageUrl('scenes', conn.session.scene_path),
+      grade: conn.session.grade,
+      prompt: conn.session.prompt,
+    });
   }
 
   // Render UI
@@ -203,7 +211,7 @@ export async function mount(root, { code, navigate, toast }) {
         <button id="btn-open-gallery" class="btn-secondary" type="button">Gallery</button>
       </div>
 
-      <button id="btn-shoot" class="btn-primary" type="button">Shoot</button>
+      <button id="btn-shoot" class="btn-primary" type="button" disabled>Start your camera first</button>
 
       <div id="debug-line" class="debug-line">
         <span>Room ${esc(cleanCode)}</span>
@@ -269,18 +277,26 @@ export async function mount(root, { code, navigate, toast }) {
     const names = list.map((p) => (p.user_id === conn.user.id ? 'You' : p.name));
     presenceNames.textContent = names.length ? names.slice(0, 4).join(' · ') : 'You';
 
-    // Pair partner joined banner
-    if (count === 2 && pairPartnerCount < 2) {
-      const partner = list.find((p) => p.user_id !== conn.user.id);
-      if (partner) {
-        partnerBanner.textContent = `${partner.name} joined — stand in the ${sliceModeFor('pair')} half`;
-        partnerBanner.classList.remove('hidden');
-        setTimeout(() => partnerBanner.classList.add('hidden'), 2600);
-      }
+    const partner = layout === 'pair' && list.find((p) => p.user_id !== conn.user.id);
+    partnerBanner.classList.toggle('hidden', !partner);
+    if (partner) {
+      partnerBanner.textContent = `You’re the ${sliceModeFor('pair')} half · paired with ${partner.name}`;
     }
-    pairPartnerCount = count;
+    if (!roundLayout) renderThumbs();
+    updateShootButton();
     updateDebugLine();
     drawStaticPreview();
+  }
+
+  function updateShootButton() {
+    if (isShooting || startingRound) return;
+    const partner = conn.layoutForNow() === 'pair' &&
+      conn.participants().find((p) => p.user_id !== conn.user.id);
+    const message = !isCameraReady(videoEl)
+      ? 'Start your camera first'
+      : partner && !partner.ready ? 'Waiting for partner’s camera…' : '';
+    btnShoot.disabled = Boolean(message);
+    btnShoot.textContent = message || 'Shoot';
   }
 
   function updateDebugLine() {
@@ -295,9 +311,12 @@ export async function mount(root, { code, navigate, toast }) {
     btnStartCamera.disabled = true;
     cameraGateMsg.textContent = 'Starting camera…';
     try {
-      await startCamera(videoEl);
+      await startCamera(videoEl, (ready) => {
+        if (destroyed) return;
+        conn.updatePresence({ ready });
+        updateShootButton();
+      });
       cameraGate.classList.add('hidden');
-      conn.updatePresence({ ready: true });
       startPreviewLoop();
 
       if (!isSegmenterReady()) {
@@ -330,6 +349,7 @@ export async function mount(root, { code, navigate, toast }) {
       if (destroyed) return;
       rafId = requestAnimationFrame(tick);
       if (!isCameraReady(videoEl)) return;
+      if (nextShutterAt !== null && nextShutterAt - serverNow() <= SHUTTER_PREVIEW_PAUSE_MS) return;
 
       const sliceMode = isShooting ? frozenSliceMode : sliceModeFor(conn.layoutForNow());
       const slice = sliceCache[sliceMode] || sliceCache.center;
@@ -352,7 +372,7 @@ export async function mount(root, { code, navigate, toast }) {
 
   // Render thumbnails using DOM nodes (no HTML interpolation of URLs)
   function renderThumbs(freshIndex = -1) {
-    const isPair = roundLayout === 'pair';
+    const isPair = (roundLayout ?? conn.layoutForNow()) === 'pair';
     const slots = thumbsRow.querySelectorAll('.thumb-slot');
     slots.forEach((slotEl, idx) => {
       slotEl.classList.toggle('pair-slot', isPair);
@@ -415,6 +435,7 @@ export async function mount(root, { code, navigate, toast }) {
     if (countdownTimer) clearInterval(countdownTimer);
 
     isShooting = true;
+    nextShutterAt = shoot_at_ms;
     currentRoundId = round_id;
     roundLayout = layout;
     frozenSliceMode = sliceModeFor(layout);
@@ -455,6 +476,7 @@ export async function mount(root, { code, navigate, toast }) {
       const t = shoot_at_ms + n * gap_ms;
       const cancel = fireAt(t, (late) => {
         if (destroyed) return;
+        nextShutterAt = n + 1 < shots ? t + gap_ms : null;
         activeShotIdx = Math.min(n + 1, shots - 1);
         btnShoot.textContent = `Shot ${n + 1} of ${shots}`;
         countdownBubble.classList.add('hidden');
@@ -501,8 +523,7 @@ export async function mount(root, { code, navigate, toast }) {
             if (countdownTimer) clearInterval(countdownTimer);
             countdownBubble.classList.add('hidden');
             poseStrip.classList.add('hidden');
-            btnShoot.disabled = false;
-            btnShoot.textContent = 'Shoot';
+            updateShootButton();
             if (roundShots.some(Boolean)) stripActions.classList.remove('hidden');
             updateDebugLine();
           }, 900);
@@ -514,17 +535,12 @@ export async function mount(root, { code, navigate, toast }) {
 
   // Shoot button
   btnShoot.addEventListener('click', async () => {
-    if (isShooting) return;
-    if (!isCameraReady(videoEl)) {
-      toast('Start your camera first');
-      btnStartCamera.classList.remove('nudge');
-      void btnStartCamera.offsetWidth;
-      btnStartCamera.classList.add('nudge');
-      return;
-    }
+    if (isShooting || startingRound || btnShoot.disabled) return;
+    startingRound = true;
     btnShoot.disabled = true;
     try {
-      await conn.startRound();
+      const payload = await conn.startRound();
+      if (!destroyed) handleRound(payload);
     } catch (e) {
       const msg = String(e?.message || '');
       if (msg.toLowerCase().includes('round already running')) {
@@ -532,7 +548,9 @@ export async function mount(root, { code, navigate, toast }) {
       } else {
         toast(msg || 'Could not start round', 'error');
       }
-      if (!isShooting) btnShoot.disabled = false;
+    } finally {
+      startingRound = false;
+      updateShootButton();
     }
   });
 

@@ -897,16 +897,6 @@ button {
   background: var(--panel);
 }
 
-#btn-start-camera.nudge {
-  animation: nudge 0.5s ease;
-}
-
-@keyframes nudge {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-6px); }
-  75% { transform: translateX(6px); }
-}
-
 .gallery-card > button {
   margin-top: auto;
 }

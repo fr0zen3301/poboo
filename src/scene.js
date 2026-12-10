@@ -1,4 +1,4 @@
-import { supabase } from './supabase.js';
+import { isSafeImageUrl, supabase } from './supabase.js';
 
 export const PRESETS = [
   { label: 'Paris 1920s', prompt: 'Paris, 1920s, view of the Eiffel Tower', mood: 'golden' },
@@ -17,6 +17,8 @@ export const LIGHT_CHIPS = [
   { id: 'snow', label: 'Snow' },
 ];
 
+const SCENE_ERROR = "Couldn't build that world. Try again or choose a preset.";
+
 async function functionErrorReason(error) {
   try {
     const body = await error?.context?.json();
@@ -30,7 +32,7 @@ function friendlySceneError(reason) {
   if (reason === 'try another world') return "Can't build that world. Try another place.";
   if (reason === 'prompt too short') return 'Type a place and era first';
   if (reason === 'not in session' || reason === 'no session') return 'Rejoin the room to change the world.';
-  return "Couldn't build that world. Try a preset.";
+  return SCENE_ERROR;
 }
 
 export async function requestScene({ sessionConn, prompt, mood = 'golden', byName = '' }) {
@@ -39,19 +41,27 @@ export async function requestScene({ sessionConn, prompt, mood = 'golden', byNam
     throw new Error('Type at least 3 characters.');
   }
 
-  await sessionConn.send('generating', { prompt: clean, by_name: byName });
+  sessionConn.send('generating', { prompt: clean, by_name: byName }).catch(() => {});
 
-  const { data, error } = await supabase.functions.invoke('generate-scene', {
-    body: {
-      prompt: clean,
-      session_id: sessionConn.session.id,
-      mood,
-    },
-  });
-
-  if (error || !data?.scene_url) {
-    await sessionConn.send('scene_error', { prompt: clean }).catch(() => {});
-    const reason = data?.error || (await functionErrorReason(error));
+  let data;
+  let reason = '';
+  try {
+    const response = await supabase.functions.invoke('generate-scene', {
+      timeout: 120_000,
+      body: {
+        prompt: clean,
+        session_id: sessionConn.session.id,
+        mood,
+      },
+    });
+    data = response.data;
+    if (response.error || data?.error || !isSafeImageUrl(data?.scene_url)) {
+      reason = data?.error || (await functionErrorReason(response.error));
+      throw new Error(SCENE_ERROR);
+    }
+    await loadSceneImage(data.scene_url);
+  } catch {
+    sessionConn.send('scene_error', { prompt: clean }).catch(() => {});
     throw new Error(friendlySceneError(reason));
   }
 
@@ -68,6 +78,16 @@ export async function loadSceneImage(url) {
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.src = url;
-  await img.decode();
-  return img;
+  let timer;
+  try {
+    await Promise.race([
+      img.decode(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Scene image timed out.')), 15_000);
+      }),
+    ]);
+    return img;
+  } finally {
+    clearTimeout(timer);
+  }
 }
