@@ -18,6 +18,7 @@ export async function mount(root, { code, navigate, toast }) {
   let destroyed = false;
   let countdownTimer = null;
   let activeCancels = [];
+  let activeRoundId = null;
   const seenRounds = new Set();
   const shotTiles = new Map();
   const hiddenShotIds = new Set();
@@ -257,6 +258,7 @@ export async function mount(root, { code, navigate, toast }) {
   function handleWallRound({ round_id, shoot_at_ms, shots = 4, gap_ms = 4000, layout = 'group' }) {
     if (!round_id || seenRounds.has(round_id)) return;
     seenRounds.add(round_id);
+    activeRoundId = round_id;
 
     activeCancels.forEach((c) => c());
     activeCancels = [];
@@ -293,7 +295,7 @@ export async function mount(root, { code, navigate, toast }) {
         }
         if (n === shots - 1) {
           setTimeout(() => {
-            if (destroyed) return;
+            if (destroyed || activeRoundId !== round_id) return;
             if (countdownTimer) clearInterval(countdownTimer);
             overlayEl.classList.add('hidden');
             shootBtn.disabled = false;
