@@ -28,6 +28,7 @@ export async function captureAndUpload({
   sceneSlice,
   bgMean,
   grade,
+  mood = null,
   roundId,
   panel,
   n,
@@ -37,7 +38,7 @@ export async function captureAndUpload({
 
   const frame = freezeFrame(video);
   const mask = maskFor(frame);
-  composite(shotCv, 720, 960, frame, mask, sceneSlice, bgMean, grade);
+  composite(shotCv, 720, 960, frame, mask, sceneSlice, bgMean, grade, mood);
   applyGrade(shotCv.getContext('2d'), 720, 960, grade, 1);
 
   const blob = await new Promise((resolve) => shotCv.toBlob(resolve, 'image/jpeg', 0.85));
