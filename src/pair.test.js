@@ -27,6 +27,16 @@ test('keeps a lone legacy photo from the second slot on the right', () => {
   ]);
 });
 
+test('does not move the left photo when a host hides the last legacy right photo', () => {
+  const shots = [
+    { user_id: 'guest-a', n: 0, path: 'guest-a/round-0.jpg', hidden: false },
+    { user_id: 'guest-b', n: 0, path: 'guest-b/round-0.jpg', hidden: true },
+  ];
+  assert.deepEqual(pairShotRows(shots, members, 1), [
+    { left: 'guest-a/round-0.jpg', right: null },
+  ]);
+});
+
 test('uses the recorded side even when only a later slot has photos', () => {
   const shots = [{ user_id: 'guest-a', n: 0, path: 'guest-a/round-0-left.jpg' }];
   assert.deepEqual(pairShotRows(shots, members, 1), [

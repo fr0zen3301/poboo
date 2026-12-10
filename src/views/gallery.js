@@ -56,7 +56,6 @@ export async function mount(root, { code, navigate, toast }) {
       .from('shots')
       .select('*')
       .eq('session_id', session.id)
-      .eq('hidden', false)
       .order('n', { ascending: true }),
   ]);
 
@@ -109,7 +108,7 @@ export async function mount(root, { code, navigate, toast }) {
   });
 
   const roundsEl = root.querySelector('#gallery-rounds');
-  const nonEmptyRounds = (rounds || []).filter((r) => (shotsByRound.get(r.id) || []).length > 0);
+  const nonEmptyRounds = (rounds || []).filter((r) => shotsByRound.get(r.id)?.some((s) => !s.hidden));
 
   if (!nonEmptyRounds.length) {
     roundsEl.innerHTML = `
@@ -140,6 +139,7 @@ export async function mount(root, { code, navigate, toast }) {
         // One strip per participant in this round
         const byUser = new Map();
         for (const s of rShots) {
+          if (s.hidden) continue;
           if (!byUser.has(s.user_id)) byUser.set(s.user_id, []);
           byUser.get(s.user_id).push(s);
         }

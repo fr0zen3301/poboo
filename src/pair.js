@@ -20,9 +20,9 @@ export function pairShotRows(shots, members, count) {
     }
   }
   const rows = Array.from({ length: count }, () => ({ left: null, right: null }));
-  for (const { user_id, n, path } of shots) {
+  for (const { user_id, n, path, hidden } of shots) {
     const side = sideByUser.get(user_id);
-    if (side && rows[n]) rows[n][side] = path;
+    if (!hidden && side && rows[n]) rows[n][side] = path;
   }
   return rows;
 }
