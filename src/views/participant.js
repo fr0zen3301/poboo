@@ -463,7 +463,7 @@ export async function mount(root, { code, navigate, toast }) {
           poseStrip.textContent = currentPoses[n + 1];
         }
 
-        if (late >= -1500 && isCameraReady(videoEl)) {
+        if (late > -gap_ms && isCameraReady(videoEl)) {
           triggerFlash();
           const slice = sliceCache[frozenSliceMode] || sliceCache.center;
           const panel = layout === 'pair' ? frozenSliceMode : null;
