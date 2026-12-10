@@ -50,6 +50,7 @@ export async function requestScene({ sessionConn, prompt, mood = 'golden', byNam
   await sessionConn.send('scene', {
     scene_url: data.scene_url,
     grade: data.grade || 'none',
+    mood,
     prompt: clean,
   });
 
