@@ -479,11 +479,7 @@ export async function mount(root, { code, navigate, toast }) {
               if (destroyed || currentRoundId !== round_id) return;
               if (!isLocal) {
                 // Swap in the uploaded copy only once it has loaded, so the thumb never blanks.
-                try {
-                  await loadSceneImage(url);
-                } catch {
-                  return;
-                }
+                await loadSceneImage(url).catch(() => {});
                 if (destroyed || currentRoundId !== round_id) return;
               }
               if (layout === 'pair') {
