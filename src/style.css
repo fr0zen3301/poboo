@@ -874,7 +874,7 @@ button {
 
 .gallery-rounds {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
   gap: 20px;
 }
 
@@ -889,7 +889,9 @@ button {
 }
 
 .gallery-strip-img {
-  width: 100%;
+  align-self: center;
+  max-width: 100%;
+  max-height: min(720px, 72svh);
   border-radius: var(--r-md);
   display: block;
   background: var(--panel);
@@ -903,6 +905,10 @@ button {
   0%, 100% { transform: translateX(0); }
   25% { transform: translateX(-6px); }
   75% { transform: translateX(6px); }
+}
+
+.gallery-card > button {
+  margin-top: auto;
 }
 
 .hidden {
