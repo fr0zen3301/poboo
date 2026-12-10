@@ -63,7 +63,7 @@ export async function captureAndUpload({
       n,
       path,
     },
-    { onConflict: 'round_id,user_id,n' }
+    { onConflict: 'round_id,user_id,n', ignoreDuplicates: true }
   );
 
   const url = supabase.storage.from('shots').getPublicUrl(path).data.publicUrl;
