@@ -326,16 +326,18 @@ export async function mount(root, { code, navigate, toast }) {
   function startPreviewLoop() {
     if (rafId !== null) return;
     const pctx = previewCanvas.getContext('2d');
-    const tick = () => {
+    let nextPreviewAt = 0;
+    const tick = (now = performance.now()) => {
       if (destroyed) return;
       rafId = requestAnimationFrame(tick);
-      if (!isCameraReady(videoEl)) return;
+      if (now < nextPreviewAt || !isCameraReady(videoEl)) return;
 
       const sliceMode = isShooting ? frozenSliceMode : sliceModeFor(conn.layoutForNow());
       const slice = sliceCache[sliceMode] || sliceCache.center;
       const mask = isSegmenterReady() ? maskFor(videoEl) : null;
       composite(previewCanvas, 480, 640, videoEl, mask, slice, bgMean, null);
       applyGrade(pctx, 480, 640, currentGrade, 0.5);
+      nextPreviewAt = performance.now() + 1000 / 30;
     };
     tick();
   }
@@ -463,7 +465,7 @@ export async function mount(root, { code, navigate, toast }) {
           poseStrip.textContent = currentPoses[n + 1];
         }
 
-        if (late >= -1500 && isCameraReady(videoEl)) {
+        if (late > -gap_ms && isCameraReady(videoEl)) {
           triggerFlash();
           const slice = sliceCache[frozenSliceMode] || sliceCache.center;
           captureAndUpload({
