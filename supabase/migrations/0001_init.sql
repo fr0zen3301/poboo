@@ -118,7 +118,11 @@ create policy "anyone reads rounds"   on public.rounds  for select to anon, auth
 
 drop policy if exists "read visible shots" on public.shots;
 create policy "read visible shots"    on public.shots   for select to anon, authenticated
-  using (not hidden or user_id = auth.uid());
+  using (
+    not hidden
+    or user_id = auth.uid()
+    or exists (select 1 from public.sessions s where s.id = shots.session_id and s.host = auth.uid())
+  );
 
 drop policy if exists "insert own shot" on public.shots;
 create policy "insert own shot"       on public.shots   for insert to authenticated
@@ -169,6 +173,6 @@ using (bucket_id in ('shots', 'scenes'));
 grant usage on schema public to anon, authenticated, service_role;
 grant select on public.sessions, public.members, public.rounds, public.shots to anon, authenticated;
 grant insert on public.sessions to authenticated;
-grant insert, update on public.shots to authenticated;
+grant insert, update (hidden) on public.shots to authenticated;
 grant all on public.sessions, public.members, public.rounds, public.shots to service_role;
 grant execute on function public.server_now(), public.join_session(text, text), public.start_round(uuid, text) to anon, authenticated, service_role;
