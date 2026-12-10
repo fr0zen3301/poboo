@@ -10,6 +10,7 @@ import {
   computeBgMean,
   composite,
   applyGrade,
+  defaultMoodForGrade,
 } from '../compose.js';
 import { PRESETS, LIGHT_CHIPS, requestScene, loadSceneImage } from '../scene.js';
 import { captureAndUpload } from '../capture.js';
@@ -50,6 +51,7 @@ export async function mount(root, { code, navigate, toast }) {
   let sceneVersion = 0;
   let currentPrompt = '';
   let currentGrade = 'none';
+  let currentMood = null;
   let bgMean = computeBgMean(sceneSource);
   let sliceCache = {
     center: sliceScene(sceneSource, 'center'),
@@ -68,7 +70,7 @@ export async function mount(root, { code, navigate, toast }) {
     applyGrade(ctx, cv.width, cv.height, currentGrade, 0.5);
   }
 
-  function setScene(img, grade, prompt) {
+  function setScene(img, grade, prompt, mood) {
     const nextMean = computeBgMean(img);
     const nextSlices = {
       center: sliceScene(img, 'center'),
@@ -77,6 +79,11 @@ export async function mount(root, { code, navigate, toast }) {
     };
     sceneSource = img;
     currentGrade = grade || 'none';
+    const presetMood =
+      prompt !== undefined
+        ? PRESETS.find((p) => p.prompt.toLowerCase() === String(prompt || '').toLowerCase())?.mood
+        : null;
+    currentMood = mood || presetMood || defaultMoodForGrade(currentGrade);
     if (prompt !== undefined) currentPrompt = prompt || '';
     bgMean = nextMean;
     sliceCache = nextSlices;
@@ -84,12 +91,12 @@ export async function mount(root, { code, navigate, toast }) {
     drawStaticPreview();
   }
 
-  async function updateScene({ scene_url, grade, prompt }) {
+  async function updateScene({ scene_url, grade, prompt, mood }) {
     if (!isSafeImageUrl(scene_url)) return;
     const version = ++sceneVersion;
     try {
       const img = await loadSceneImage(scene_url);
-      if (!destroyed && version === sceneVersion) setScene(img, grade, prompt);
+      if (!destroyed && version === sceneVersion) setScene(img, grade, prompt, mood);
     } catch (e) {
       console.warn('scene load failed', e);
     }
@@ -354,7 +361,7 @@ export async function mount(root, { code, navigate, toast }) {
       const sliceMode = isShooting ? frozenSliceMode : sliceModeFor(conn.layoutForNow());
       const slice = sliceCache[sliceMode] || sliceCache.center;
       const mask = isSegmenterReady() ? maskFor(videoEl) : null;
-      composite(previewCanvas, 480, 640, videoEl, mask, slice, bgMean, null);
+      composite(previewCanvas, 480, 640, videoEl, mask, slice, bgMean, null, currentMood);
       applyGrade(pctx, 480, 640, currentGrade, 0.5);
     };
     tick();
@@ -495,6 +502,7 @@ export async function mount(root, { code, navigate, toast }) {
             sceneSlice: slice,
             bgMean,
             grade: currentGrade,
+            mood: currentMood,
             roundId: round_id,
             panel,
             n,
