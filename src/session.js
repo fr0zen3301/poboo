@@ -124,6 +124,7 @@ export async function connectSession({ code, isWall = false, name = '', callback
 
   ch.on('broadcast', { event: 'scene' }, ({ payload }) => callbacks.onScene?.(payload));
   ch.on('broadcast', { event: 'generating' }, ({ payload }) => callbacks.onGenerating?.(payload));
+  ch.on('broadcast', { event: 'scene_error' }, ({ payload }) => callbacks.onSceneError?.(payload));
   ch.on('broadcast', { event: 'round' }, ({ payload }) => callbacks.onRound?.(payload));
   ch.on('broadcast', { event: 'shot' }, ({ payload }) => callbacks.onShot?.(payload));
 

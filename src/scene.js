@@ -33,6 +33,7 @@ export async function requestScene({ sessionConn, prompt, mood = 'golden', byNam
   });
 
   if (error || !data?.scene_url) {
+    await sessionConn.send('scene_error', { prompt: clean }).catch(() => {});
     throw new Error(error?.message || data?.error || "Couldn't build that world. Try a preset.");
   }
 
