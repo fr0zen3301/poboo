@@ -47,6 +47,7 @@ export async function mount(root, { code, navigate, toast }) {
 
   // Scene state
   let sceneSource = createDefaultScene();
+  let sceneVersion = 0;
   let currentPrompt = '';
   let currentGrade = 'none';
   let bgMean = computeBgMean(sceneSource);
@@ -68,17 +69,30 @@ export async function mount(root, { code, navigate, toast }) {
   }
 
   function setScene(img, grade, prompt) {
+    const nextMean = computeBgMean(img);
+    const nextSlices = {
+      center: sliceScene(img, 'center'),
+      left: sliceScene(img, 'left'),
+      right: sliceScene(img, 'right'),
+    };
     sceneSource = img;
     currentGrade = grade || 'none';
     if (prompt !== undefined) currentPrompt = prompt || '';
-    bgMean = computeBgMean(sceneSource);
-    sliceCache = {
-      center: sliceScene(sceneSource, 'center'),
-      left: sliceScene(sceneSource, 'left'),
-      right: sliceScene(sceneSource, 'right'),
-    };
+    bgMean = nextMean;
+    sliceCache = nextSlices;
     updateWorldPill();
     drawStaticPreview();
+  }
+
+  async function updateScene({ scene_url, grade, prompt }) {
+    if (!isSafeImageUrl(scene_url)) return;
+    const version = ++sceneVersion;
+    try {
+      const img = await loadSceneImage(scene_url);
+      if (!destroyed && version === sceneVersion) setScene(img, grade, prompt);
+    } catch (e) {
+      console.warn('scene load failed', e);
+    }
   }
 
   // Round state
@@ -100,15 +114,9 @@ export async function mount(root, { code, navigate, toast }) {
       isWall: false,
       name: savedName,
       callbacks: {
-        onScene: async ({ scene_url, grade, prompt }) => {
+        onScene: (payload) => {
           hideShimmer();
-          if (!scene_url) return;
-          try {
-            const img = await loadSceneImage(scene_url);
-            if (!destroyed) setScene(img, grade, prompt);
-          } catch (e) {
-            console.warn('scene load failed', e);
-          }
+          return updateScene(payload);
         },
         onGenerating: ({ prompt, by_name }) => {
           showShimmer(by_name ? `${by_name} is building ${prompt}…` : `Building ${prompt}…`);
@@ -144,13 +152,11 @@ export async function mount(root, { code, navigate, toast }) {
 
   // Apply existing session scene on join
   if (conn.session.scene_path) {
-    currentPrompt = conn.session.prompt || '';
-    currentGrade = conn.session.grade || 'none';
-    loadSceneImage(publicStorageUrl('scenes', conn.session.scene_path))
-      .then((img) => {
-        if (!destroyed) setScene(img, currentGrade, currentPrompt);
-      })
-      .catch(() => {});
+    updateScene({
+      scene_url: publicStorageUrl('scenes', conn.session.scene_path),
+      grade: conn.session.grade,
+      prompt: conn.session.prompt,
+    });
   }
 
   // Render UI
@@ -407,13 +413,13 @@ export async function mount(root, { code, navigate, toast }) {
     });
   }
 
-  function handlePairShot({ round_id, slot, n, url }) {
+  function handlePairShot({ round_id, slot, panel, n, url }) {
     if (round_id !== currentRoundId || roundLayout !== 'pair') return;
     if (n < 0 || n >= 4 || !isSafeImageUrl(url)) return;
     const parts = conn.participants();
     const sorted = [...parts].sort((a, b) => a.slot - b.slot);
     const leftSlot = sorted.length >= 2 ? sorted[0].slot : 0;
-    const side = slot === leftSlot ? 'left' : 'right';
+    const side = panel === 'left' || panel === 'right' ? panel : slot === leftSlot ? 'left' : 'right';
     roundShots[n] = { ...(roundShots[n] || {}), [side]: url };
     renderThumbs(n);
     if (!isShooting) stripActions.classList.remove('hidden');
@@ -482,6 +488,7 @@ export async function mount(root, { code, navigate, toast }) {
         if (late >= -1500 && isCameraReady(videoEl)) {
           triggerFlash();
           const slice = sliceCache[frozenSliceMode] || sliceCache.center;
+          const panel = layout === 'pair' ? frozenSliceMode : null;
           captureAndUpload({
             sessionConn: conn,
             video: videoEl,
@@ -489,13 +496,12 @@ export async function mount(root, { code, navigate, toast }) {
             bgMean,
             grade: currentGrade,
             roundId: round_id,
-            roundLayout: layout,
+            panel,
             n,
             onThumb: (idx, url) => {
               if (destroyed || currentRoundId !== round_id) return;
-              if (layout === 'pair') {
-                const side = frozenSliceMode === 'left' ? 'left' : 'right';
-                roundShots[idx] = { ...(roundShots[idx] || {}), [side]: url };
+              if (panel) {
+                roundShots[idx] = { ...(roundShots[idx] || {}), [panel]: url };
               } else {
                 roundShots[idx] = { url };
               }

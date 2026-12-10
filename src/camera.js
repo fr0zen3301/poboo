@@ -28,7 +28,10 @@ export async function startCamera(video, onReadyChange) {
     if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
       throw new Error('Allow camera in Settings, then tap Try again.');
     }
-    throw new Error(err?.message || 'Could not start camera.');
+    if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
+      throw new Error('No camera found. Connect a camera, then tap Try again.');
+    }
+    throw new Error('Could not start the camera. Check that it is available and try again.');
   }
 
   if (requestId !== cameraRequestId || document.visibilityState === 'hidden') {
@@ -42,7 +45,15 @@ export async function startCamera(video, onReadyChange) {
   video.setAttribute('playsinline', '');
   video.setAttribute('muted', '');
   video.srcObject = stream;
-  await video.play();
+  try {
+    await video.play();
+  } catch {
+    if (activeStream === stream) {
+      stopTracksOnly();
+      video.srcObject = null;
+    }
+    throw new Error('Could not start the camera preview. Tap Try again.');
+  }
   if (requestId !== cameraRequestId || document.visibilityState === 'hidden') {
     if (activeStream === stream) stopTracksOnly();
     throw new Error('Camera start interrupted. Try again.');

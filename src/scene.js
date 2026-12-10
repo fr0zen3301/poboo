@@ -1,10 +1,11 @@
-import { supabase } from './supabase.js';
+import { isSafeImageUrl, supabase } from './supabase.js';
 
 export const PRESETS = [
-  { label: 'Paris, 1920s', prompt: 'Paris, 1920s, view of the Eiffel Tower', mood: 'golden' },
-  { label: 'Cyberpunk Seoul', prompt: 'Cyberpunk Seoul, 2099, neon rain at night', mood: 'rain' },
-  { label: 'Hanok Snow', prompt: 'Hanok courtyard during first snowfall', mood: 'snow' },
-  { label: 'Lunar Base', prompt: 'Lunar base window overlooking Earth', mood: 'day' },
+  { label: 'Paris 1920s', prompt: 'Paris, 1920s, view of the Eiffel Tower', mood: 'golden' },
+  { label: 'Cyberpunk Seoul', prompt: 'Cyberpunk Seoul, 2099, neon street', mood: 'rain' },
+  { label: 'Hanok snow', prompt: 'Traditional hanok courtyard in Seoul', mood: 'snow' },
+  { label: 'Lunar base', prompt: 'Lunar base window overlooking Earth, 2080', mood: 'day' },
+  { label: 'Samarkand', prompt: 'Samarkand, Registan square, 15th century', mood: 'golden' },
 ];
 
 export const LIGHT_CHIPS = [
@@ -16,25 +17,34 @@ export const LIGHT_CHIPS = [
   { id: 'snow', label: 'Snow' },
 ];
 
+const SCENE_ERROR = "Couldn't build that world. Try again or choose a preset.";
+
 export async function requestScene({ sessionConn, prompt, mood = 'golden', byName = '' }) {
   const clean = String(prompt || '').trim();
   if (clean.length < 3) {
     throw new Error('Type at least 3 characters.');
   }
 
-  await sessionConn.send('generating', { prompt: clean, by_name: byName });
+  sessionConn.send('generating', { prompt: clean, by_name: byName }).catch(() => {});
 
-  const { data, error } = await supabase.functions.invoke('generate-scene', {
-    body: {
-      prompt: clean,
-      session_id: sessionConn.session.id,
-      mood,
-    },
-  });
-
-  if (error || !data?.scene_url) {
-    await sessionConn.send('scene_error', { prompt: clean }).catch(() => {});
-    throw new Error(error?.message || data?.error || "Couldn't build that world. Try a preset.");
+  let data;
+  try {
+    const response = await supabase.functions.invoke('generate-scene', {
+      timeout: 120_000,
+      body: {
+        prompt: clean,
+        session_id: sessionConn.session.id,
+        mood,
+      },
+    });
+    data = response.data;
+    if (response.error || data?.error || !isSafeImageUrl(data?.scene_url)) {
+      throw new Error(SCENE_ERROR);
+    }
+    await loadSceneImage(data.scene_url);
+  } catch {
+    sessionConn.send('scene_error', { prompt: clean }).catch(() => {});
+    throw new Error(SCENE_ERROR);
   }
 
   await sessionConn.send('scene', {
@@ -50,6 +60,16 @@ export async function loadSceneImage(url) {
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.src = url;
-  await img.decode();
-  return img;
+  let timer;
+  try {
+    await Promise.race([
+      img.decode(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Scene image timed out.')), 15_000);
+      }),
+    ]);
+    return img;
+  } finally {
+    clearTimeout(timer);
+  }
 }

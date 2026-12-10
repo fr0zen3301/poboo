@@ -29,7 +29,7 @@ export async function captureAndUpload({
   bgMean,
   grade,
   roundId,
-  roundLayout,
+  panel,
   n,
   onThumb,
 }) {
@@ -50,7 +50,7 @@ export async function captureAndUpload({
   const userId = sessionConn.user.id;
   const sessionId = sessionConn.session.id;
   const slot = sessionConn.member?.slot ?? 0;
-  const path = `${userId}/${sessionId}/${roundId}-${n}.jpg`;
+  const path = `${userId}/${sessionId}/${roundId}-${n}${panel ? `-${panel}` : ''}.jpg`;
 
   const uploaded = await uploadWithRetry(path, blob, 1);
   if (!uploaded) return null;
@@ -68,11 +68,12 @@ export async function captureAndUpload({
 
   const url = supabase.storage.from('shots').getPublicUrl(path).data.publicUrl;
 
-  if (roundLayout === 'pair') {
+  if (panel) {
     await sessionConn.send('shot', {
       round_id: roundId,
       user_id: userId,
       slot,
+      panel,
       n,
       url,
     });
