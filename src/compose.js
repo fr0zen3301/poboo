@@ -165,7 +165,10 @@ export function colorMatch(p, W, H, bgMean) {
 
 export function personLighting(p, W, H, grade, mood, strength = 1) {
   const effectiveMood = mood || defaultMoodForGrade(grade);
-  const light = effectiveMood ? MOOD_LIGHTING[effectiveMood] : null;
+  const light =
+    typeof effectiveMood === 'string' && Object.prototype.hasOwnProperty.call(MOOD_LIGHTING, effectiveMood)
+      ? MOOD_LIGHTING[effectiveMood]
+      : null;
   if (!light && grade !== 'neon') return;
 
   p.save();
@@ -196,7 +199,11 @@ export function personLighting(p, W, H, grade, mood, strength = 1) {
 }
 
 export function personFilter(p, W, H, grade, mood = null) {
-  const base = PERSON[grade] || (mood === 'golden' ? PERSON.warm : null);
+  const ownGrade =
+    typeof grade === 'string' && Object.prototype.hasOwnProperty.call(PERSON, grade)
+      ? PERSON[grade]
+      : null;
+  const base = ownGrade || (mood === 'golden' ? PERSON.warm : null);
   if (!base) return;
   // Boost golden-hour warmth when a vintage or warm world uses golden mood
   const goldenBoost = mood === 'golden' && grade !== 'noir';
