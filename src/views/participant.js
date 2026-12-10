@@ -393,13 +393,13 @@ export async function mount(root, { code, navigate, toast }) {
     });
   }
 
-  function handlePairShot({ round_id, slot, n, url }) {
+  function handlePairShot({ round_id, slot, panel, n, url }) {
     if (round_id !== currentRoundId || roundLayout !== 'pair') return;
     if (n < 0 || n >= 4 || !isSafeImageUrl(url)) return;
     const parts = conn.participants();
     const sorted = [...parts].sort((a, b) => a.slot - b.slot);
     const leftSlot = sorted.length >= 2 ? sorted[0].slot : 0;
-    const side = slot === leftSlot ? 'left' : 'right';
+    const side = panel === 'left' || panel === 'right' ? panel : slot === leftSlot ? 'left' : 'right';
     roundShots[n] = { ...(roundShots[n] || {}), [side]: url };
     renderThumbs(n);
     if (!isShooting) stripActions.classList.remove('hidden');
@@ -466,6 +466,7 @@ export async function mount(root, { code, navigate, toast }) {
         if (late >= -1500 && isCameraReady(videoEl)) {
           triggerFlash();
           const slice = sliceCache[frozenSliceMode] || sliceCache.center;
+          const panel = layout === 'pair' ? frozenSliceMode : null;
           captureAndUpload({
             sessionConn: conn,
             video: videoEl,
@@ -473,13 +474,12 @@ export async function mount(root, { code, navigate, toast }) {
             bgMean,
             grade: currentGrade,
             roundId: round_id,
-            roundLayout: layout,
+            panel,
             n,
             onThumb: (idx, url) => {
               if (destroyed || currentRoundId !== round_id) return;
-              if (layout === 'pair') {
-                const side = frozenSliceMode === 'left' ? 'left' : 'right';
-                roundShots[idx] = { ...(roundShots[idx] || {}), [side]: url };
+              if (panel) {
+                roundShots[idx] = { ...(roundShots[idx] || {}), [panel]: url };
               } else {
                 roundShots[idx] = { url };
               }
