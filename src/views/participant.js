@@ -46,6 +46,7 @@ export async function mount(root, { code, navigate, toast }) {
 
   // Scene state
   let sceneSource = createDefaultScene();
+  let sceneVersion = 0;
   let currentPrompt = '';
   let currentGrade = 'none';
   let bgMean = computeBgMean(sceneSource);
@@ -67,17 +68,30 @@ export async function mount(root, { code, navigate, toast }) {
   }
 
   function setScene(img, grade, prompt) {
+    const nextMean = computeBgMean(img);
+    const nextSlices = {
+      center: sliceScene(img, 'center'),
+      left: sliceScene(img, 'left'),
+      right: sliceScene(img, 'right'),
+    };
     sceneSource = img;
     currentGrade = grade || 'none';
     if (prompt !== undefined) currentPrompt = prompt || '';
-    bgMean = computeBgMean(sceneSource);
-    sliceCache = {
-      center: sliceScene(sceneSource, 'center'),
-      left: sliceScene(sceneSource, 'left'),
-      right: sliceScene(sceneSource, 'right'),
-    };
+    bgMean = nextMean;
+    sliceCache = nextSlices;
     updateWorldPill();
     drawStaticPreview();
+  }
+
+  async function updateScene({ scene_url, grade, prompt }) {
+    if (!isSafeImageUrl(scene_url)) return;
+    const version = ++sceneVersion;
+    try {
+      const img = await loadSceneImage(scene_url);
+      if (!destroyed && version === sceneVersion) setScene(img, grade, prompt);
+    } catch (e) {
+      console.warn('scene load failed', e);
+    }
   }
 
   // Round state
@@ -98,15 +112,9 @@ export async function mount(root, { code, navigate, toast }) {
       isWall: false,
       name: savedName,
       callbacks: {
-        onScene: async ({ scene_url, grade, prompt }) => {
+        onScene: (payload) => {
           hideShimmer();
-          if (!scene_url) return;
-          try {
-            const img = await loadSceneImage(scene_url);
-            if (!destroyed) setScene(img, grade, prompt);
-          } catch (e) {
-            console.warn('scene load failed', e);
-          }
+          return updateScene(payload);
         },
         onGenerating: ({ prompt, by_name }) => {
           showShimmer(by_name ? `${by_name} is building ${prompt}…` : `Building ${prompt}…`);
@@ -142,13 +150,11 @@ export async function mount(root, { code, navigate, toast }) {
 
   // Apply existing session scene on join
   if (conn.session.scene_path) {
-    currentPrompt = conn.session.prompt || '';
-    currentGrade = conn.session.grade || 'none';
-    loadSceneImage(publicStorageUrl('scenes', conn.session.scene_path))
-      .then((img) => {
-        if (!destroyed) setScene(img, currentGrade, currentPrompt);
-      })
-      .catch(() => {});
+    updateScene({
+      scene_url: publicStorageUrl('scenes', conn.session.scene_path),
+      grade: conn.session.grade,
+      prompt: conn.session.prompt,
+    });
   }
 
   // Render UI
