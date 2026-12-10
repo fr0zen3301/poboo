@@ -37,7 +37,9 @@ export function publicStorageUrl(bucket, path) {
   return supabase.storage.from(bucket).getPublicUrl(clean).data.publicUrl;
 }
 
+const SUPABASE_ORIGIN = SUPABASE_URL.replace(/\/+$/, '');
+
 export function isSafeImageUrl(url) {
   if (typeof url !== 'string') return false;
-  return url.startsWith(`${SUPABASE_URL}/storage/`) || url.startsWith('blob:');
+  return url.startsWith(`${SUPABASE_ORIGIN}/storage/`) || url.startsWith('blob:');
 }
