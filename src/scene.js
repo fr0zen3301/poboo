@@ -1,10 +1,11 @@
 import { isSafeImageUrl, supabase } from './supabase.js';
 
 export const PRESETS = [
-  { label: 'Paris, 1920s', prompt: 'Paris, 1920s, view of the Eiffel Tower', mood: 'golden' },
-  { label: 'Cyberpunk Seoul', prompt: 'Cyberpunk Seoul, 2099, neon rain at night', mood: 'rain' },
-  { label: 'Hanok Snow', prompt: 'Hanok courtyard during first snowfall', mood: 'snow' },
-  { label: 'Lunar Base', prompt: 'Lunar base window overlooking Earth', mood: 'day' },
+  { label: 'Paris 1920s', prompt: 'Paris, 1920s, view of the Eiffel Tower', mood: 'golden' },
+  { label: 'Cyberpunk Seoul', prompt: 'Cyberpunk Seoul, 2099, neon street', mood: 'rain' },
+  { label: 'Hanok snow', prompt: 'Traditional hanok courtyard in Seoul', mood: 'snow' },
+  { label: 'Lunar base', prompt: 'Lunar base window overlooking Earth, 2080', mood: 'day' },
+  { label: 'Samarkand', prompt: 'Samarkand, Registan square, 15th century', mood: 'golden' },
 ];
 
 export const LIGHT_CHIPS = [

@@ -15,33 +15,25 @@ const MOODS: Record<string, string> = {
   snow: 'during gentle snowfall, snow on the ground',
 };
 
-const yearOf = (s: string) => Number((s.match(/\b([12]\d{3})s?\b/) ?? [])[1]);
+// Old eras: years 1000-1979, "15th century", named periods, "50 BC". Shared by style AND grade.
+const OLD =
+  /\b(1[0-8]\d\d|19[0-7]\d)s?\b|\b\d{1,2}(st|nd|rd|th) century\b|\b(medieval|ancient|victorian|vintage|retro|dynasty|joseon|goryeo|edo|shogun|roman|byzantine|ottoman)\b|\b\d+\s?bce?\b/i;
 
-function isPast(text: string): boolean {
-  const s = text.toLowerCase();
-  return (
-    yearOf(s) < 1980 ||
-    /\b(vintage|retro|sepia|victorian|medieval|ancient|dynasty|joseon|edo)\b/.test(s) ||
-    /\b([1-9]|1\d|20)(st|nd|rd|th) century\b/.test(s) ||
-    /\b\d{1,4} ?(bc|bce|ad)\b/.test(s)
-  );
-}
+const STYLE_PHOTO = 'Realistic photograph, 35mm film, natural colors';
+const STYLE_VINTAGE = 'Vintage film photograph, period-accurate details, subtle film grain';
 
 function gradeFor(text: string, mood: string): string {
   const s = text.toLowerCase();
   if (/\b(noir|black and white|monochrome)\b/.test(s)) return 'noir';
-  if (/\b(cyberpunk|neon|futuristic|sci-?fi)\b/.test(s)) return 'neon';
-  if (isPast(s)) return 'vintage';
-  if (/\b(snow\w*|winter|ice|icy|arctic|moon|lunar|mars|space)\b/.test(s)) return 'cold';
-  if (yearOf(s) >= 2050) return 'neon';
-  if (['snow', 'night', 'blue', 'rain'].includes(mood)) return 'cold';
+  if (/\b(moon|lunar|space|mars|orbit)\b/.test(s)) return 'cold';
+  if (OLD.test(s) || /\b(old|sepia)\b/.test(s)) return 'vintage';
+  if (/(cyber|neon|\b20[5-9]\d\b|\b21\d\d\b|future|sci-?fi)/.test(s)) return 'neon';
+  if (/\b(snow|winter|ice)\b/.test(s) || ['snow', 'night', 'blue', 'rain'].includes(mood)) return 'cold';
   return 'warm';
 }
 
 function buildPrompt(text: string, mood: string): string {
-  const style = isPast(text)
-    ? 'Vintage film photograph, period-accurate details, subtle film grain'
-    : 'Realistic photograph, 35mm film, natural colors';
+  const style = OLD.test(text) ? STYLE_VINTAGE : STYLE_PHOTO;
   return (
     `${style}. ${text}, ${MOODS[mood] ?? MOODS.golden}. ` +
     'Seen at eye level from an empty open foreground (a terrace, plaza, street or path) where people could stand. ' +
@@ -60,6 +52,8 @@ async function sha256hex(t: string): Promise<string> {
   return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
+class ModerationError extends Error {}
+
 async function generateImage(prompt: string): Promise<{ bytes: Uint8Array; type: string }> {
   const endpoint = Deno.env.get('IMAGE_API_URL');
   const secret = Deno.env.get('IMAGE_API_SECRET');
@@ -68,7 +62,7 @@ async function generateImage(prompt: string): Promise<{ bytes: Uint8Array; type:
   }
   const r = await fetch(endpoint, {
     method: 'POST',
-    signal: AbortSignal.timeout(90_000),
+    signal: AbortSignal.timeout(60_000),
     headers: {
       'Content-Type': 'application/json',
       'x-app-secret': secret,
@@ -76,6 +70,9 @@ async function generateImage(prompt: string): Promise<{ bytes: Uint8Array; type:
     body: JSON.stringify({ prompt }),
   });
   if (!r.ok) {
+    if (r.status === 400 && /moderat|safety|policy|blocked/i.test(await r.text())) {
+      throw new ModerationError();
+    }
     throw new Error(`image api returned HTTP ${r.status}`);
   }
   const j = await r.json();
@@ -165,7 +162,10 @@ Deno.serve(async (req) => {
     if (updateError) return json({ error: 'session update failed' }, 500);
 
     return json({ scene_url, grade, cached });
-  } catch {
+  } catch (e) {
+    if (e instanceof ModerationError) {
+      return json({ error: 'try another world' }, 400);
+    }
     console.error('Scene generation failed');
     return json({ error: 'generation failed' }, 502);
   }
