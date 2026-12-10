@@ -398,7 +398,9 @@ button {
 /* Preview Frame */
 .preview-wrap {
   position: relative;
-  width: 100%;
+  width: min(100%, calc((100dvh - 430px - env(safe-area-inset-bottom, 0px)) * 0.75));
+  min-width: min(100%, 240px);
+  margin: 0 auto;
   aspect-ratio: 3 / 4;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -891,6 +893,16 @@ button {
   border-radius: var(--r-md);
   display: block;
   background: var(--panel);
+}
+
+#btn-start-camera.nudge {
+  animation: nudge 0.5s ease;
+}
+
+@keyframes nudge {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
 }
 
 .hidden {

@@ -16,6 +16,22 @@ export const LIGHT_CHIPS = [
   { id: 'snow', label: 'Snow' },
 ];
 
+async function functionErrorReason(error) {
+  try {
+    const body = await error?.context?.json();
+    return body?.error || '';
+  } catch {
+    return '';
+  }
+}
+
+function friendlySceneError(reason) {
+  if (reason === 'try another world') return "Can't build that world. Try another place.";
+  if (reason === 'prompt too short') return 'Type a place and era first';
+  if (reason === 'not in session' || reason === 'no session') return 'Rejoin the room to change the world.';
+  return "Couldn't build that world. Try a preset.";
+}
+
 export async function requestScene({ sessionConn, prompt, mood = 'golden', byName = '' }) {
   const clean = String(prompt || '').trim();
   if (clean.length < 3) {
@@ -34,7 +50,8 @@ export async function requestScene({ sessionConn, prompt, mood = 'golden', byNam
 
   if (error || !data?.scene_url) {
     await sessionConn.send('scene_error', { prompt: clean }).catch(() => {});
-    throw new Error(error?.message || data?.error || "Couldn't build that world. Try a preset.");
+    const reason = data?.error || (await functionErrorReason(error));
+    throw new Error(friendlySceneError(reason));
   }
 
   await sessionConn.send('scene', {

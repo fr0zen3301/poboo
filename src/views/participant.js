@@ -475,15 +475,24 @@ export async function mount(root, { code, navigate, toast }) {
             roundId: round_id,
             roundLayout: layout,
             n,
-            onThumb: (idx, url) => {
+            onThumb: async (idx, url, isLocal) => {
               if (destroyed || currentRoundId !== round_id) return;
+              if (!isLocal) {
+                // Swap in the uploaded copy only once it has loaded, so the thumb never blanks.
+                try {
+                  await loadSceneImage(url);
+                } catch {
+                  return;
+                }
+                if (destroyed || currentRoundId !== round_id) return;
+              }
               if (layout === 'pair') {
                 const side = frozenSliceMode === 'left' ? 'left' : 'right';
                 roundShots[idx] = { ...(roundShots[idx] || {}), [side]: url };
               } else {
                 roundShots[idx] = { url };
               }
-              renderThumbs(idx);
+              renderThumbs(isLocal ? idx : -1);
               if (!isShooting) stripActions.classList.remove('hidden');
             },
           });
@@ -510,6 +519,13 @@ export async function mount(root, { code, navigate, toast }) {
   // Shoot button
   btnShoot.addEventListener('click', async () => {
     if (isShooting) return;
+    if (!isCameraReady(videoEl)) {
+      toast('Start your camera first');
+      btnStartCamera.classList.remove('nudge');
+      void btnStartCamera.offsetWidth;
+      btnStartCamera.classList.add('nudge');
+      return;
+    }
     btnShoot.disabled = true;
     try {
       await conn.startRound();
