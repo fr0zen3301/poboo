@@ -79,7 +79,11 @@ export async function mount(root, { code, navigate, toast }) {
     };
     sceneSource = img;
     currentGrade = grade || 'none';
-    currentMood = mood || defaultMoodForGrade(currentGrade);
+    const presetMood =
+      prompt !== undefined
+        ? PRESETS.find((p) => p.prompt.toLowerCase() === String(prompt || '').toLowerCase())?.mood
+        : null;
+    currentMood = mood || presetMood || defaultMoodForGrade(currentGrade);
     if (prompt !== undefined) currentPrompt = prompt || '';
     bgMean = nextMean;
     sliceCache = nextSlices;
