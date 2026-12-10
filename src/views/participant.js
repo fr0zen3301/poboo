@@ -1,6 +1,6 @@
 import QRCode from 'qrcode';
 import { connectSession } from '../session.js';
-import { publicStorageUrl } from '../supabase.js';
+import { publicStorageUrl, isSafeImageUrl } from '../supabase.js';
 import { serverNow, fireAt } from '../clock.js';
 import { startCamera, stopCamera, isCameraReady } from '../camera.js';
 import { loadSegmenter, maskFor, isSegmenterReady } from '../segment.js';
@@ -42,6 +42,7 @@ export async function mount(root, { code, navigate, toast }) {
   let rafId = null;
   let activeCancels = [];
   let countdownTimer = null;
+  let activeSheet = null;
 
   // Scene state
   let sceneSource = createDefaultScene();
@@ -54,6 +55,17 @@ export async function mount(root, { code, navigate, toast }) {
     right: sliceScene(sceneSource, 'right'),
   };
 
+  function drawStaticPreview() {
+    const cv = root.querySelector('#preview-canvas');
+    const vid = root.querySelector('#camera-video');
+    if (!cv || (vid && isCameraReady(vid))) return;
+    const mode = isShooting ? frozenSliceMode : conn ? sliceModeFor(conn.layoutForNow()) : 'center';
+    const slice = sliceCache[mode] || sliceCache.center;
+    const ctx = cv.getContext('2d');
+    ctx.drawImage(slice, 0, 0, cv.width, cv.height);
+    applyGrade(ctx, cv.width, cv.height, currentGrade, 0.5);
+  }
+
   function setScene(img, grade, prompt) {
     sceneSource = img;
     currentGrade = grade || 'none';
@@ -65,6 +77,7 @@ export async function mount(root, { code, navigate, toast }) {
       right: sliceScene(sceneSource, 'right'),
     };
     updateWorldPill();
+    drawStaticPreview();
   }
 
   // Round state
@@ -98,6 +111,7 @@ export async function mount(root, { code, navigate, toast }) {
         onGenerating: ({ prompt, by_name }) => {
           showShimmer(by_name ? `${by_name} is building ${prompt}…` : `Building ${prompt}…`);
         },
+        onSceneError: () => hideShimmer(),
         onRound: (payload) => handleRound(payload),
         onShot: (payload) => handlePairShot(payload),
         onPresence: (list) => updatePresenceUI(list),
@@ -266,6 +280,7 @@ export async function mount(root, { code, navigate, toast }) {
     }
     pairPartnerCount = count;
     updateDebugLine();
+    drawStaticPreview();
   }
 
   function updateDebugLine() {
@@ -335,25 +350,41 @@ export async function mount(root, { code, navigate, toast }) {
     flashOverlay.classList.add('firing');
   }
 
-  // Render thumbnails
+  // Render thumbnails using DOM nodes (no HTML interpolation of URLs)
   function renderThumbs(freshIndex = -1) {
     const isPair = roundLayout === 'pair';
     const slots = thumbsRow.querySelectorAll('.thumb-slot');
     slots.forEach((slotEl, idx) => {
       slotEl.classList.toggle('pair-slot', isPair);
+      slotEl.textContent = '';
       const item = roundShots[idx];
       if (!item) {
-        slotEl.innerHTML = `<span class="thumb-num">${idx + 1}</span>`;
+        const num = document.createElement('span');
+        num.className = 'thumb-num';
+        num.textContent = String(idx + 1);
+        slotEl.appendChild(num);
       } else if (isPair) {
-        const leftHtml = item.left
-          ? `<img src="${item.left}" alt="Shot ${idx + 1} left" />`
-          : `<div style="background:var(--surface);"></div>`;
-        const rightHtml = item.right
-          ? `<img src="${item.right}" alt="Shot ${idx + 1} right" />`
-          : `<div style="background:var(--surface);"></div>`;
-        slotEl.innerHTML = `<div class="thumb-pair">${leftHtml}${rightHtml}</div>`;
-      } else {
-        slotEl.innerHTML = `<img src="${item.url}" alt="Shot ${idx + 1}" />`;
+        const pairBox = document.createElement('div');
+        pairBox.className = 'thumb-pair';
+        for (const side of ['left', 'right']) {
+          const url = item[side];
+          if (url && isSafeImageUrl(url)) {
+            const img = document.createElement('img');
+            img.src = url;
+            img.alt = `Shot ${idx + 1} ${side}`;
+            pairBox.appendChild(img);
+          } else {
+            const ph = document.createElement('div');
+            ph.style.background = 'var(--surface)';
+            pairBox.appendChild(ph);
+          }
+        }
+        slotEl.appendChild(pairBox);
+      } else if (item.url && isSafeImageUrl(item.url)) {
+        const img = document.createElement('img');
+        img.src = item.url;
+        img.alt = `Shot ${idx + 1}`;
+        slotEl.appendChild(img);
       }
       if (idx === freshIndex) {
         slotEl.classList.add('fresh');
@@ -364,14 +395,14 @@ export async function mount(root, { code, navigate, toast }) {
 
   function handlePairShot({ round_id, slot, n, url }) {
     if (round_id !== currentRoundId || roundLayout !== 'pair') return;
-    if (n < 0 || n >= 4) return;
+    if (n < 0 || n >= 4 || !isSafeImageUrl(url)) return;
     const parts = conn.participants();
     const sorted = [...parts].sort((a, b) => a.slot - b.slot);
     const leftSlot = sorted.length >= 2 ? sorted[0].slot : 0;
     const side = slot === leftSlot ? 'left' : 'right';
     roundShots[n] = { ...(roundShots[n] || {}), [side]: url };
     renderThumbs(n);
-    stripActions.classList.remove('hidden');
+    if (!isShooting) stripActions.classList.remove('hidden');
   }
 
   function handleRound({ round_id, shoot_at_ms, shots = 4, gap_ms = 4000, layout = 'solo' }) {
@@ -453,7 +484,7 @@ export async function mount(root, { code, navigate, toast }) {
                 roundShots[idx] = { url };
               }
               renderThumbs(idx);
-              stripActions.classList.remove('hidden');
+              if (!isShooting) stripActions.classList.remove('hidden');
             },
           });
         }
@@ -467,6 +498,7 @@ export async function mount(root, { code, navigate, toast }) {
             poseStrip.classList.add('hidden');
             btnShoot.disabled = false;
             btnShoot.textContent = 'Shoot';
+            if (roundShots.some(Boolean)) stripActions.classList.remove('hidden');
             updateDebugLine();
           }, 900);
         }
@@ -562,12 +594,17 @@ export async function mount(root, { code, navigate, toast }) {
       </div>
     `;
 
+    if (activeSheet) activeSheet.remove();
+    activeSheet = backdrop;
     document.body.appendChild(backdrop);
 
     const input = backdrop.querySelector('#world-input');
     const buildBtn = backdrop.querySelector('#btn-build-world');
 
-    const close = () => backdrop.remove();
+    const close = () => {
+      backdrop.remove();
+      if (activeSheet === backdrop) activeSheet = null;
+    };
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) close();
     });
@@ -633,12 +670,17 @@ export async function mount(root, { code, navigate, toast }) {
         <button id="btn-view-gallery" class="btn-secondary" type="button">Open gallery</button>
       </div>
     `;
+    if (activeSheet) activeSheet.remove();
+    activeSheet = backdrop;
     document.body.appendChild(backdrop);
 
     const qrCanvas = backdrop.querySelector('#invite-qr');
     QRCode.toCanvas(qrCanvas, joinUrl, { width: 240, margin: 1 }).catch(() => {});
 
-    const close = () => backdrop.remove();
+    const close = () => {
+      backdrop.remove();
+      if (activeSheet === backdrop) activeSheet = null;
+    };
     backdrop.addEventListener('click', (e) => {
       if (e.target === backdrop) close();
     });
@@ -674,6 +716,10 @@ export async function mount(root, { code, navigate, toast }) {
 
   return () => {
     destroyed = true;
+    if (activeSheet) {
+      activeSheet.remove();
+      activeSheet = null;
+    }
     if (rafId !== null) cancelAnimationFrame(rafId);
     if (countdownTimer) clearInterval(countdownTimer);
     activeCancels.forEach((c) => c());
